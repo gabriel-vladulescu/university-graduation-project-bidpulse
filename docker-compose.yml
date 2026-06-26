@@ -1,0 +1,194 @@
+services:
+  postgres-auth:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: auth_db
+    volumes:
+      - postgres-auth-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auth_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-auction:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: auction_db
+    volumes:
+      - postgres-auction-data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auction_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-bid:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bid_db
+    volumes:
+      - postgres-bid-data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bid_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-notification:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: notification_db
+    volumes:
+      - postgres-notification-data:/var/lib/postgresql/data
+    ports:
+      - "5436:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notification_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api-gateway:
+    build: ./api-gateway
+    environment:
+      PORT: 3000
+      JWT_SECRET: bidpulse-dev-secret
+      CLIENT_ORIGIN: http://localhost:5173
+      AUTH_SERVICE_URL: http://auth-service:3001
+      AUCTION_SERVICE_URL: http://auction-service:3002
+      BID_SERVICE_URL: http://bid-service:3003
+      NOTIFICATION_SERVICE_URL: http://notification-service:3004
+    depends_on:
+      auth-service:
+        condition: service_started
+      auction-service:
+        condition: service_started
+      bid-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    ports:
+      - "3000:3000"
+
+  auth-service:
+    build: ./auth-service
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:postgres@postgres-auth:5432/auth_db
+      JWT_SECRET: bidpulse-dev-secret
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+    ports:
+      - "3001:3001"
+
+  auction-service:
+    build: ./auction-service
+    environment:
+      PORT: 3002
+      PUBLIC_BASE_URL: http://localhost:3002
+      DATABASE_URL: postgresql://postgres:postgres@postgres-auction:5432/auction_db
+      RABBITMQ_URL: amqp://rabbitmq:5672
+      RABBITMQ_EXCHANGE: bidpulse_events
+    depends_on:
+      postgres-auction:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "3002:3002"
+    volumes:
+      - auction-uploads:/app/uploads
+
+  bid-service:
+    build: ./bid-service
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@postgres-bid:5432/bid_db
+      AUCTION_SERVICE_URL: http://auction-service:3002
+      RABBITMQ_URL: amqp://rabbitmq:5672
+      RABBITMQ_EXCHANGE: bidpulse_events
+    depends_on:
+      postgres-bid:
+        condition: service_healthy
+      auction-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "3003:3003"
+
+  notification-service:
+    build: ./notification-service
+    environment:
+      PORT: 3004
+      DATABASE_URL: postgresql://postgres:postgres@postgres-notification:5432/notification_db
+      RABBITMQ_URL: amqp://rabbitmq:5672
+      RABBITMQ_EXCHANGE: bidpulse_events
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "3004:3004"
+
+  realtime-service:
+    build: ./realtime-service
+    environment:
+      PORT: 3005
+      JWT_SECRET: bidpulse-dev-secret
+      CLIENT_ORIGIN: http://localhost:5173
+      RABBITMQ_URL: amqp://rabbitmq:5672
+      RABBITMQ_EXCHANGE: bidpulse_events
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "3005:3005"
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_URL: http://localhost:3000/api
+      VITE_SOCKET_URL: http://localhost:3005
+    depends_on:
+      api-gateway:
+        condition: service_started
+      realtime-service:
+        condition: service_started
+    ports:
+      - "5173:5173"
+
+volumes:
+  postgres-auth-data:
+  postgres-auction-data:
+  postgres-bid-data:
+  postgres-notification-data:
+  auction-uploads:

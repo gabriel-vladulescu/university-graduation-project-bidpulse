@@ -1,0 +1,14 @@
+{
+  "name": "bidpulse",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build:gateway": "npm --prefix api-gateway run build",
+    "build:auth": "npm --prefix auth-service run build",
+    "build:auction": "npm --prefix auction-service run build",
+    "build:bid": "npm --prefix bid-service run build",
+    "build:notification": "npm --prefix notification-service run build",
+    "build:realtime": "npm --prefix realtime-service run build",
+    "build:frontend": "npm --prefix frontend run build"
+  }
+}
